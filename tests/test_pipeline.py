@@ -1,13 +1,13 @@
 """Tests cover the PIPELINE, not the numbers a worker happened to produce.
 
 Key things pinned:
-  - the loop genuinely fails attempt 1 on "0s" and recovers (the demo isn't faked);
+  - the loop genuinely fails attempt 1 on multi-unit entries and recovers (not faked);
   - the harness never leaks a full sheet into the parent context (isolation holds);
-  - the adversarial verifier can actually reject a bad merge (the gate has teeth).
+  - the independent verifier can actually reject a bad merge (the gate has teeth).
 """
 import unittest
 
-from src.demo import run, SHEETS
+from src.demo import run, SHEET_SPEC
 from src.graph import adversarial_verify, fan_out
 from src.harness import Harness, default_tools
 from src.loop import Report, run_loop
@@ -16,14 +16,13 @@ from src.workers import _parse_v1, _parse_v2, sum_sheet_worker
 
 class TestLoop(unittest.TestCase):
     def test_jagged_bug_is_real(self):
-        # attempt-1 parser is correct on the obvious inputs...
-        self.assertEqual(_parse_v1("1h52m"), 6720)
-        self.assertEqual(_parse_v1("45s"), 45)
-        # ...and genuinely wrong on the edge.
-        with self.assertRaises(ValueError):
-            _parse_v1("0s")
-        # the fixed parser handles it.
-        self.assertEqual(_parse_v2("0s"), 0)
+        # attempt-1 parser is exactly right on SINGLE-unit entries...
+        self.assertEqual(_parse_v1("30m"), 1800)
+        self.assertEqual(_parse_v1("2h"), 7200)
+        # ...and silently WRONG on multi-unit ones (reads only the first unit).
+        self.assertEqual(_parse_v1("1h52m"), 3600)   # bug: should be 6720
+        # the fixed parser sums every unit.
+        self.assertEqual(_parse_v2("1h52m"), 6720)
 
     def test_loop_recovers_from_failure(self):
         calls = {"n": 0}
@@ -86,10 +85,15 @@ class TestGraph(unittest.TestCase):
 
     def test_fan_out_one_result_per_item(self):
         h = Harness(tools=default_tools())
-        items = [(f"sum sheet: {n}", b) for n, b in SHEETS.items()]
-        parts = fan_out(h, sum_sheet_worker, items)
-        self.assertEqual(len(parts), len(SHEETS))
-        self.assertTrue(all(p["ok"] for p in parts))
+        # a small sheet with a known golden total, using the real worker + spec check
+        material = "\n".join(["1h52m", "30m"] * 3)     # (6720+1800)*3 = 25560
+        def worker(ctx, tools, task, mat):
+            return sum_sheet_worker(ctx, tools, task, mat, expected=25560)
+        parts = fan_out(h, worker, [("sum sheet: x", material)])
+        self.assertEqual(len(parts), 1)
+        self.assertTrue(parts[0]["ok"])
+        self.assertEqual(parts[0]["total"], 25560)
+        self.assertGreater(parts[0]["attempts"], 1)   # v1 undercounted "1h52m", loop fixed it
 
 
 class TestEndToEnd(unittest.TestCase):
@@ -97,9 +101,12 @@ class TestEndToEnd(unittest.TestCase):
         r = run()
         self.assertTrue(r.verified)
         self.assertEqual(r.merged["sheets"], 3)
-        # sheet-B needed a retry — proof the loop did real work end to end.
-        b = next(p for p in r.parts if "sheet-B" in p["sheet"])
-        self.assertGreater(b["attempts"], 1)
+        # sheet-A has a multi-unit entry — attempt 1 undercounts it, so the loop retries.
+        a = next(p for p in r.parts if "sheet-A" in p["sheet"])
+        self.assertGreater(a["attempts"], 1)
+        # sheet-C is single-unit only — attempt 1 is already correct.
+        c = next(p for p in r.parts if "sheet-C" in p["sheet"])
+        self.assertEqual(c["attempts"], 1)
 
 
 if __name__ == "__main__":

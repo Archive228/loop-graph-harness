@@ -1,14 +1,19 @@
 """The actual work a loop-worker does, kept deliberately small and HONEST.
 
-The task: read a "sheet" of duration strings ("1h52m", "30m", "0s", ...) and total it
-in seconds. Attempt 1 uses a parser that is correct on every input a person would think
-to try — and genuinely wrong on "0s". The verifier (written first) catches it, and the
-loop retries with the fixed parser.
+The task: read a "sheet" of duration strings ("1h52m", "30m", "45s", ...) and total it
+in seconds. Attempt 1 uses a parser with a genuinely common bug — it reads only the FIRST
+unit of each entry (`re.search` instead of `re.findall`), so it is exactly right on
+single-unit entries ("30m", "2h") and silently wrong on multi-unit ones ("1h52m" -> 3600
+instead of 6720). It does not raise; it returns a plausible wrong number. The verifier —
+a golden total written BEFORE any parser exists — catches the mismatch, and the loop
+retries with the correct parser.
 
     Karpathy 10:35 — models are "jagged": they peak on the obvious inputs and are
-    "rougher on the edges" one input over. "0s" is that edge.
+    "rougher on the edges" one input over. A silently-wrong multi-unit sum is that edge:
+    it looks right, it isn't, and only a value check written up front catches it.
 
-Nothing here is faked to pass. The failure is real; run it and watch attempt 1 raise.
+Nothing is faked to pass. The failure is real and returns a wrong value (not an
+exception), which is the harder, more honest case: review would miss it.
 """
 from __future__ import annotations
 
@@ -18,52 +23,52 @@ from .harness import Context
 from .loop import Report, run_loop
 
 _SCALE = {"h": 3600, "m": 60, "s": 1}
+_UNIT = re.compile(r"(\d+)\s*([hms])")
 
 
 def _parse_v1(text: str) -> int:
-    """Attempt 1. Looks bulletproof. Correct on 1h52m, 30m, 2h, 45s. Dies on '0s'."""
-    text = text.strip().lower()
-    h = re.search(r"(\d+)h", text)
-    m = re.search(r"(\d+)m", text)
-    s = re.search(r"(\d+)s", text)
-    hours = int(h.group(1)) if h else 0
-    mins = int(m.group(1)) if m else 0
-    secs = int(s.group(1)) if s else 0
-    if hours or mins or secs:                       # <-- for "0s" this is 0 or 0 or 0 = False
-        return hours * 3600 + mins * 60 + secs
-    return int(text)                                # ...so int("0s") raises. Jagged.
+    """Attempt 1. BUG: reads only the first unit of each entry.
+
+    Correct on single-unit entries ("30m" -> 1800, "2h" -> 7200); silently wrong on
+    multi-unit entries ("1h52m" -> 3600, not 6720). No exception — a plausible wrong sum.
+    """
+    m = _UNIT.search(text.strip().lower())
+    if not m:
+        raise ValueError(f"not a duration: {text!r}")
+    return int(m.group(1)) * _SCALE[m.group(2)]
 
 
 def _parse_v2(text: str) -> int:
-    """Attempt 2. Boring and total."""
-    parts = re.findall(r"(\d+)([hms])", text.strip().lower())
+    """Attempt 2. Correct: sum every unit in the entry."""
+    parts = _UNIT.findall(text.strip().lower())
     if not parts:
         raise ValueError(f"not a duration: {text!r}")
     return sum(int(amount) * _SCALE[unit] for amount, unit in parts)
 
 
-def sum_sheet_worker(ctx: Context, tools, task: str, material: str) -> dict:
+def sum_sheet_worker(ctx: Context, tools, task: str, material: str, expected: int) -> dict:
     """A loop-worker. Runs entirely inside its own `ctx` (the harness gave it a clean one).
 
-    `material` is the sheet — many lines. The worker reads all of it here, in its own
-    window, and returns a tiny dict. That is how it protects the main agent's context.
+    `material` is the sheet — potentially thousands of lines. The worker reads all of it
+    here, in its own window, and returns a tiny dict. That is how it protects the main
+    agent's context. `expected` is the golden total: the spec, known before generation.
     """
     # gather: pull just the duration lines using the harness's grep tool (16:38).
-    lines = tools["grep"](r"\d+[hms]", material)
+    lines = tools["grep"](r"\d+\s*[hms]", material)
     ctx.add(f"gathered {len(lines)} lines")
 
-    # the verifier is written BEFORE we choose a parser (68:01). It IS the spec.
+    # the verifier is written BEFORE we choose a parser (68:01). It IS the spec: the sum
+    # must equal the golden `expected`. A wrong-but-plausible parse fails this — that is
+    # the live, load-bearing check, not a try/except.
     def verify(candidate: dict) -> Report:
         fails = []
         if candidate.get("error"):
             fails.append(candidate["error"])
-        elif candidate["total"] < 0:
-            fails.append("negative total")
-        elif candidate["count"] != len(lines):
-            fails.append("did not parse every line")
+        elif candidate["total"] != expected:
+            fails.append(f"total {candidate['total']} != expected {expected}")
         return Report(not fails, fails)
 
-    # action: attempt 1 uses v1, any later attempt uses v2 (the loop feeds failures back).
+    # action: attempt 1 uses the buggy v1, any later attempt uses v2 (loop feeds failures back).
     def act(sheet: str, prior_failures: list[str]) -> dict:
         parse = _parse_v1 if not prior_failures else _parse_v2
         try:

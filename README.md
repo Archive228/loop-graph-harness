@@ -5,6 +5,9 @@
 Clone it, run it, read ~300 lines, and you have the whole stack that the niche keeps
 splitting into three separate "engineering" disciplines. It's one stack.
 
+**The reference this repo implements: [FIELD_GUIDE.md](FIELD_GUIDE.md)** — a compiled, cited
+field guide to the loop/graph/harness model, with an honest verdict on every claim.
+
 ```bash
 git clone https://github.com/Archive228/loop-graph-harness
 cd loop-graph-harness
@@ -12,20 +15,26 @@ cd loop-graph-harness
 ```
 
 ```
+FAN-OUT DECISION: FANOUT - parallel + (overflow or high-value) - worth the 3-10x token cost
+  (total material to process: 25,997 bytes across 3 sheets)
+
 LOOP results (one worker per sheet):
-  PASS  sheet-A: builds      total=18420s  attempts=1
-  PASS  sheet-B: tests       total=4830s   attempts=2  <- attempt 1 failed on '0s', loop retried
-  PASS  sheet-C: deploys     total=12600s  attempts=1
+  PASS  sheet-A: builds      total=9210000s  attempts=2  <- attempt 1 undercounted a multi-unit entry, loop retried
+  PASS  sheet-B: tests       total=6315000s  attempts=2  <- attempt 1 undercounted a multi-unit entry, loop retried
+  PASS  sheet-C: deploys     total=7500000s  attempts=1
 
-HARNESS event log (parent context grows by RESULTS, not by sheets):
-  spawn #1: child_ctx=58B  parent +71B (sum sheet: sheet-A)
-  spawn #2: child_ctx=57B  parent +69B (sum sheet: sheet-B)
-  spawn #3: child_ctx=53B  parent +72B (sum sheet: sheet-C)
-  spawn #4: child_ctx=81B  parent +6B  (adversarially verify the merged result)
+HARNESS event log (each child holds KILObytes; the parent grows by BYTES):
+  spawn #1: child_ctx=8544B   parent +73B (sum sheet: sheet-A: builds)
+  spawn #2: child_ctx=10043B  parent +72B (sum sheet: sheet-B: tests)
+  spawn #3: child_ctx=7545B   parent +74B (sum sheet: sheet-C: deploys)
+  spawn #4: child_ctx=106B    parent +6B  (adversarially verify the merged result)
 
-GRAPH merge: {'grand_total_seconds': 35850, 'sheets': 3}
-ADVERSARIAL verify (fresh context): ACCEPTED
-parent (main-agent) context size: 218 bytes — it never held a full sheet.
+GRAPH merge: {'grand_total_seconds': 23025000, 'sheets': 3, 'expected_sheets': 3}
+INDEPENDENT verify (fresh context): ACCEPTED
+GRADER CALIBRATION: 100% agreement with human labels | trustworthy=True
+
+ISOLATION: 25,997 bytes of sheets processed, but the main agent's context is 225 bytes
+  -> 115x smaller than the raw material. Only distilled results crossed the boundary.
 ```
 
 ---
@@ -40,9 +49,12 @@ One worker: **gather → act → verify → repeat**, until a program says it's 
 
 > "the three parts to an agent loop: first gather context, second taking action, and the third is verifying the work." — masterclass **22:20**
 
-The verifier is written *before* the action. The loop cannot advance past it. The demo
-is honest: attempt 1 uses a parser that is correct on `1h52m`, `30m`, `2h`, `45s` — every
-input a person would try — and genuinely raises on `"0s"`. The verifier catches it, the
+The verifier is written *before* the action — a golden total, known before any parser
+exists. The loop cannot advance past it. The demo is honest: attempt 1 uses a parser with
+a real, common bug (reads only the *first* unit of each entry), so it is exactly right on
+single-unit sheets and silently returns a **wrong value** on multi-unit ones — no
+exception, just a plausible wrong number that review would miss. The golden-total verifier
+catches the mismatch, the
 loop retries. That's the "jagged edge" (**Karpathy 10:35**) as a real, reproducible bug.
 
 ### Layer 2 — the graph (`src/graph.py`)
@@ -61,8 +73,10 @@ of many, a spawn budget.
 
 The one rule that makes context isolation real: **a spawned worker gets a new, empty
 context — it never inherits the parent's** (**69:12**: "you'd start a new context session").
-The parent grows by the *result*, not the material. The run above proves it: the main
-agent's context ends at 218 bytes having "processed" three full sheets.
+The parent grows by the *result*, not the material. The run above proves it with a real
+ratio: **~26,000 bytes** of sheets are fanned through the workers, but the main agent's
+context ends at **225 bytes** — 115x smaller — because each worker held its own kilobytes
+and handed back only a small total.
 
 ---
 
