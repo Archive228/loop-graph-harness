@@ -72,8 +72,9 @@ def sum_sheet_worker(ctx: Context, tools, task: str, material: str) -> dict:
         except Exception as exc:                    # noqa: BLE001
             return {"total": 0, "count": 0, "error": f"{type(exc).__name__}: {exc}"}
 
-    result = run_loop(material, act, verify, max_attempts=3)
     name = task.split(":", 1)[-1].strip() or "sheet"
+    result = run_loop(material, act, verify, max_attempts=3,
+                      tracer=tools.get("_tracer"), label=name)
     if not result.accepted:
         return {"sheet": name, "total": None, "attempts": result.attempts, "ok": False}
     return {

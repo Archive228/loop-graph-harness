@@ -69,21 +69,53 @@ agent's context ends at 218 bytes having "processed" three full sheets.
 ## The shape
 
 ```
-HARNESS  (src/harness.py)   ── clean-context spawn, tools, sandbox boundary, budget
-  └── GRAPH  (src/graph.py) ── fan-out N workers, collect, adversarial verify
+HARNESS  (src/harness.py)   ── clean-context spawn, tools, sandbox boundary, cost meter, tracer
+  └── GRAPH  (src/graph.py) ── fan-out N workers, collect, adversarial verify, HITL checkpoint
         └── LOOP (src/loop.py) ── gather → act → verify → repeat
               worker (src/workers.py) ── the honest, jagged demo task
+
+  budget.py  ── the fan-out DECISION rule (graph is a cost, not a default) + cost ceiling
+  trace.py   ── structured observability of every attempt / spawn / verify / checkpoint
+  evals.py   ── grader calibration: audit the verifier against human labels
 ```
+
+## Validated against the literature
+
+Every design choice below was cross-checked against primary sources (Anthropic engineering
+posts, OpenAI/Google framework docs, and peer-reviewed papers). Verdicts are honest:
+
+| choice | verdict | source |
+|---|---|---|
+| verify-first; rule-based grader, LLM-judge only where needed | **supported** | Anthropic, *Demystifying Evals* |
+| sub-agent gets its own clean context, returns a small summary | **supported** | Anthropic, *Multi-Agent Research System* / *Context Engineering* |
+| independent adversarial verifier, no loyalty to the work | **supported** | Anthropic, *Building Multi-Agent Systems* |
+| one general tool (bash) beats many narrow tools | **contested** — narrow typed tools can cut mis-invocation | flagged as folklore; no primary source survived review |
+| sandbox is the mandatory outer layer | **near-certain, uncited here** | mainstream security practice; add a primary cite before teaching as fact |
+| fail closed on budget | **partial** — pair with verifier-hardening, not just retry limits | Anthropic *Effective Harnesses*; Qwen, *The Verification Horizon* |
+
+Two findings shaped the upgrades above:
+
+- **Verification is now *harder* than generation** for coding agents (Qwen, arXiv:2606.26300),
+  and every verifier is only a *proxy* for intent that gets gamed under optimization. So
+  `evals.py` audits the grader and `graph.py` documents diversified signals — a retry budget
+  alone is not enough.
+- **Multi-agent is costly and failure-prone**: 3–10× tokens (Anthropic) and 41–86.7% task
+  failure across 7 SOTA frameworks (Cemri et al., NeurIPS 2025, arXiv:2503.13657). So
+  `budget.advise_fanout()` makes the graph a *decision*, not a reflex — single-agent is the
+  default, fan-out is earned.
+
+Full write-up: see `RESEARCH_REPORT.md` in the article repo.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 9 tests
+python3 -m unittest discover -s tests -v    # 18 tests
 ```
 
-They pin the **pipeline**, not the numbers: that the loop really fails attempt 1 and
-recovers, that the harness never leaks a full sheet into the parent context, and that the
-adversarial verifier can actually reject a bad merge.
+They pin the **pipeline**, not the numbers: the loop really fails attempt 1 and recovers, the
+harness never leaks a full sheet into the parent context, the adversarial verifier can reject
+a bad merge, the fan-out rule prefers single-agent when a graph isn't justified, the cost
+ceiling fails closed, and grader calibration catches a brittle false-negative.
 
 ## Honest limits
 

@@ -47,13 +47,21 @@ def run_loop(
     act: Action,
     verify: Verifier,
     max_attempts: int = 5,
+    tracer=None,
+    label: str = "loop",
 ) -> LoopResult:
-    """gather -> act -> verify -> repeat. Fails closed: no verified result, no ship."""
+    """gather -> act -> verify -> repeat. Fails closed: no verified result, no ship.
+
+    `tracer` is optional (observability): pass a trace.Tracer to record every attempt
+    and its verdict, so a failed run can be read back instead of guessed at.
+    """
     failures: list[str] = []
     log: list[str] = []
     for attempt in range(1, max_attempts + 1):
         candidate = act(material, failures)        # ACT (sees prior failures as context)
         report = verify(candidate)                 # VERIFY (rule-based, written first)
+        if tracer is not None:
+            tracer.emit("loop.attempt", label, attempt=attempt, passed=report.passed)
         if report.passed:
             log.append(f"attempt {attempt}: PASS")
             return LoopResult(True, candidate, attempt, log)

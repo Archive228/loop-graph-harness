@@ -17,7 +17,10 @@ window and returns one small value. The parent grows by that value and nothing e
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Optional
+
+from .budget import CostMeter
+from .trace import NullTracer, Tracer
 
 
 class BudgetExhausted(RuntimeError):
@@ -50,6 +53,8 @@ class Harness:
     spawn_budget: int = 32
     events: list[str] = field(default_factory=list)
     parent: Context = field(default_factory=Context)   # the main agent's window
+    tracer: Tracer = field(default_factory=NullTracer)  # observability (opt-in)
+    cost: CostMeter = field(default_factory=CostMeter)  # proxy cost / fail-closed ceiling
     _spawns: int = 0
 
     def spawn(self, worker: Worker, task: str, material: str) -> object:
@@ -61,24 +66,36 @@ class Harness:
         """
         if self._spawns >= self.spawn_budget:
             raise BudgetExhausted(f"spawn budget {self.spawn_budget} exhausted")
+        if self.cost.over:
+            raise BudgetExhausted(self.cost.report())
         self._spawns += 1
 
         child = Context()                       # <-- new session, NOT self.parent
         child.add(task)
         child.add(material)                     # heavy material enters the CHILD only
         before = self.parent.size
-        result = worker(child, self.tools, task, material)
+        # tools + the tracer, so a worker's inner loop can record its own attempts
+        worker_tools = {**self.tools, "_tracer": self.tracer}
+        result = worker(child, worker_tools, task, material)
         self.parent.add(str(result))           # parent grows by the RESULT only
+        self.cost.spawn()
+        self.cost.charge(child.size)           # the child's window is what you'd pay for
         self.events.append(
             f"spawn #{self._spawns}: child_ctx={child.size}B  parent +{self.parent.size-before}B "
             f"({task[:40]})"
         )
+        self.tracer.emit("spawn", task[:40], child_ctx=child.size,
+                         parent_delta=self.parent.size - before)
         return result
 
 
 # ---- default tools -----------------------------------------------------------
-# "Bash is what makes Claude so good" (15:52): one general tool beats N bespoke ones.
+# "Bash is what makes Claude so good" (15:52): one general tool over N bespoke ones.
 # We ship a single grep-like tool instead of a parser-tool + finder-tool + counter-tool.
+# HONEST CAVEAT (research): "one general tool always beats many narrow tools" did NOT
+# survive adversarial verification against primary sources - narrow, well-typed tools
+# with clear schemas can reduce mis-invocation, especially for weaker models. Treat this
+# as a reasonable default for a capable model, not an established law.
 
 def grep(pattern: str, text: str) -> list[str]:
     import re
