@@ -9,7 +9,8 @@ Research finding (missing pattern #1 & #2): a verifier you never audit is a liab
     must measure, not assume away.
   - "Every verifier we can build is only a proxy for human intent," and the gap "widens
     under optimization" - reward hacking is "an inevitable consequence of sustained
-    optimization," not a bug to patch (Qwen, "The Verification Horizon", arXiv:2606.26300).
+    optimization," not a bug to patch (Wang et al. (Qwen Team), "The Verification Horizon",
+    arXiv:2606.26300, 2026).
 
 Calibration = run your grader against human-labelled cases and measure agreement. A grader
 that disagrees with humans is not a verifier, it's a random number generator with a

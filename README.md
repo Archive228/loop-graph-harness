@@ -105,11 +105,11 @@ posts, OpenAI/Google framework docs, and peer-reviewed papers). Verdicts are hon
 | independent adversarial verifier, no loyalty to the work | **supported** | Anthropic, *Building Multi-Agent Systems* |
 | one general tool (bash) beats many narrow tools | **contested** — narrow typed tools can cut mis-invocation | flagged as folklore; no primary source survived review |
 | sandbox is the mandatory outer layer | **near-certain, uncited here** | mainstream security practice; add a primary cite before teaching as fact |
-| fail closed on budget | **partial** — pair with verifier-hardening, not just retry limits | Anthropic *Effective Harnesses*; Qwen, *The Verification Horizon* |
+| fail closed on budget | **partial** — pair with verifier-hardening, not just retry limits | Anthropic *Effective Harnesses*; Wang et al. (Qwen Team), *The Verification Horizon* |
 
 Two findings shaped the upgrades above:
 
-- **Verification is now *harder* than generation** for coding agents (Qwen, arXiv:2606.26300),
+- **Verification is now *harder* than generation** for coding agents (Wang et al. (Qwen Team), arXiv:2606.26300),
   and every verifier is only a *proxy* for intent that gets gamed under optimization. So
   `evals.py` audits the grader and `graph.py` documents diversified signals — a retry budget
   alone is not enough.
@@ -118,7 +118,7 @@ Two findings shaped the upgrades above:
   `budget.advise_fanout()` makes the graph a *decision*, not a reflex — single-agent is the
   default, fan-out is earned.
 
-Full write-up: see `RESEARCH_REPORT.md` in the article repo.
+Full method and per-claim verdicts are in [FIELD_GUIDE.md](FIELD_GUIDE.md).
 
 ## Tests
 

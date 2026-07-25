@@ -3,8 +3,8 @@
 Run it:  ./run.sh      (no API key, no network)
 
 What you see, and why each part is an HONEST proof (not a staged number):
-  - a FAN-OUT DECISION on data that GENUINELY overflows a single window — so the graph
-    is earned, not justified by a flag we flipped;
+  - a FAN-OUT DECISION driven by the REAL material size (tens of KB here) — so the graph
+    is earned by measured data, not justified by a flag we flipped;
   - three loop-workers, each summing one big sheet in its own clean context;
   - a real jagged bug: attempt 1's parser reads only the first unit of each entry, so it
     is silently wrong on multi-unit sheets (A, B) and right on the single-unit sheet (C).
@@ -31,7 +31,7 @@ SHEET_SPEC = {
     "sheet-B: tests":   [("15m", 900), ("1h05m", 3900), ("30s", 30), ("2h10m", 7800)],
     "sheet-C: deploys": [("3h", 10800), ("20m", 1200), ("10m", 600), ("40m", 2400)],
 }
-REPEAT = 500   # pad each sheet to ~2,000 lines so it genuinely would bloat one window
+REPEAT = 500   # pad each sheet to ~2,000 lines so its bytes are a realistic, measurable load
 
 
 def _material(spec: list) -> str:
@@ -51,8 +51,9 @@ def run() -> GraphResult:
     expected = {f"sum sheet: {name}": _expected(spec) for name, spec in SHEET_SPEC.items()}
     total_material_bytes = sum(len(m) for m in materials.values())
 
-    # LAYER 2 DECISION — is a graph even justified? Here the material genuinely overflows
-    # a small window, so the honest inputs return FANOUT (not a flag we flipped).
+    # LAYER 2 DECISION — is a graph even justified? Decided from the MEASURED material size,
+    # so the honest inputs return FANOUT (not a flag we flipped). Tune the threshold to your
+    # real context budget; the point is that fan-out is a measured choice, not a reflex.
     advice = advise_fanout(
         n_slices=len(SHEET_SPEC), parallelizable=True,
         exceeds_one_context=(total_material_bytes > 20_000), high_value=False,

@@ -16,7 +16,7 @@ auto-caption stutters and filler (`like`, `uh`, duplicated words; the captioner 
 | **22:20** | A | "the three parts to an agent loop: first gather context, second taking action, and the third is verifying the work." | `src/loop.py::run_loop` — the three steps, in order |
 | **00:37** | B | "Finally, it verifies those results... and if they don't, Claude runs the loop again until the results are complete and verifiable." | `src/loop.py` — repeat-until-verified |
 | **68:01** | A | "the best form of verification is rule-based." | `src/workers.py::verify` — a rule check, written before the parser is chosen |
-| **10:35** | Karpathy* | models are "jagged"... "rougher on the edges" | `src/workers.py::_parse_v1` — correct on obvious inputs, raises on `"0s"` |
+| **10:35** | Karpathy* | models are "jagged"... "rougher on the edges" | `src/workers.py::_parse_v1` — exactly right on single-unit entries, silently wrong on multi-unit ones |
 | **79:12** | A | "multiple read sub agents... sheet one, sheet two, sheet three... then they return their results, and the agent maybe spins off more sub agents again." | `src/graph.py::fan_out` |
 | **78:52** | A | "spin up three sub agents to do this task." | `src/demo.py` — three sheets fanned out |
 | **67:25** | A | "an adversarial one... no sympathetic relationship with the work already done." | `src/graph.py::adversarial_verify` — fresh context, artifact only |
